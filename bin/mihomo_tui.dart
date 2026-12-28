@@ -978,43 +978,9 @@ Future<int> _printStatus(Runtime runtime, {required bool json}) async {
   return status.running ? 0 : 1;
 }
 
-UsageSource? _readClashVergeUsageSource() {
-  if (!Platform.isWindows) return null;
-  final appData = Platform.environment['APPDATA'];
-  if (appData == null || appData.isEmpty) return null;
-  final file = File(
-    '$appData${Platform.pathSeparator}io.github.clash-verge-rev.clash-verge-rev'
-    '${Platform.pathSeparator}profiles.yaml',
-  );
-  if (!file.existsSync()) return null;
-  try {
-    return parseClashVergeUsageSource(file.readAsStringSync());
-  } catch (_) {
-    return null;
-  }
-}
-
 UsageSource? _resolveUsageSource(Runtime runtime) {
   final profile = runtime.repo.activeProfile;
-  if (profile == null) return null;
-  final active = usageSourceFromProfile(profile);
-  if (active.url != null) return active;
-
-  // VPN X profiles imported from Clash Verge are local snapshots and do not
-  // contain the remote subscription URL. Reuse Clash Verge's current remote
-  // source only for those snapshots, without copying its URL to VPN X.
-  if (profile.name.toLowerCase().contains('clash-verge')) {
-    final fallback = _readClashVergeUsageSource();
-    if (fallback != null) {
-      return UsageSource(
-        label: fallback.label,
-        url: fallback.url,
-        cached: active.cached ?? fallback.cached,
-        cachedAt: active.cached == null ? fallback.cachedAt : active.cachedAt,
-      );
-    }
-  }
-  return active;
+  return profile == null ? null : usageSourceFromProfile(profile);
 }
 
 String _formatUsageBytes(int bytes) {
