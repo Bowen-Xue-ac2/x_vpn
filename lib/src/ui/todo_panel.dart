@@ -30,7 +30,11 @@ class TodoPanel {
   bool _local = false;
   bool _closed = false;
   bool _loading = false;
-  List<({String label, String due, String title, String detail})> _rows = [];
+  List<({String label, String due, String title, String detail, String key})>
+      _rows = [];
+  String? _time;
+  String _hint = '';
+  bool _saving = false;
   int? _selected;
   int _offset = 0;
   int _maxOffset = 0;
@@ -64,6 +68,7 @@ class TodoPanel {
     _rows = rows.map((entry) {
       final item = entry as Map<String, dynamic>;
       return (
+        key: _clean(item['key']),
         label: _clean(item['label']),
         due: _clean(item['due']),
         title: _clean(item['title']),
@@ -108,16 +113,68 @@ class TodoPanel {
   }
 
   bool select(int index) {
-    if (index < 0 || index >= _rows.length) return false;
+    if (_saving || _time != null || index < 0 || index >= _rows.length) {
+      return false;
+    }
+    _hint = '';
     _selected = index;
     _offset = 0;
     return true;
   }
 
-  bool handleKey(KeyEvent key) {
+  Future<void> _saveTime(void Function() repaint) async {
+    final value = _time!.trim();
+    final index = _selected!;
+    if (_loading || _saving || value.isEmpty) return;
+    _saving = true;
+    _hint = 'Saving…';
+    try {
+      final result = await Process.run(executable!,
+          ['panel', 'time', 'T${index + 1}', _rows[index].key, value],
+          stdoutEncoding: utf8, stderrEncoding: utf8);
+      if (_closed) return;
+      if (result.exitCode != 0) {
+        _hint = _clean(result.stderr);
+        return;
+      }
+      _time = null;
+      _selected = null;
+      _checked = null;
+      _hint = '';
+      await refresh(repaint);
+    } catch (_) {
+      _hint = 'Check x_todo before retrying';
+    } finally {
+      _saving = false;
+      if (!_closed) repaint();
+    }
+  }
+
+  bool handleKey(KeyEvent key, {void Function()? repaint}) {
     if (executable == null) return false;
     if (!expanded) return key.kind == KeyKind.f8 && select(0);
     final index = _selected!;
+    if (_saving) return true;
+    if (_time != null) {
+      _hint = '';
+      if (key.kind == KeyKind.escape) {
+        _time = null;
+      } else if (key.kind == KeyKind.backspace && _time!.isNotEmpty) {
+        _time = String.fromCharCodes(_time!.runes.toList()..removeLast());
+      } else if (key.kind == KeyKind.enter && repaint != null) {
+        unawaited(_saveTime(repaint));
+      } else if (key.kind == KeyKind.char &&
+          !key.ctrl &&
+          !key.alt &&
+          _time!.length < 50) {
+        _time = _time! + (key.char ?? '');
+      }
+      return true;
+    }
+    if (key.isChar('e') && !_local && _rows[index].key.isNotEmpty) {
+      _time = '';
+      return true;
+    }
     if (key.kind == KeyKind.escape ||
         key.kind == KeyKind.f8 ||
         key.isChar('q')) {
@@ -180,7 +237,11 @@ class TodoPanel {
       for (var y = 1; y < r.height - 2 && y - 1 + _offset < lines.length; y++) {
         line(y, lines[y - 1 + _offset], theme.text);
       }
-      line(r.height - 2, '←/→ task   ↑/↓ scroll   Esc back', theme.purple);
+      final prefix = !_local && item.key.isNotEmpty ? 'e time · ' : '';
+      final hint = _time == null
+          ? '$prefix←/→ task   ↑/↓ scroll   Esc back'
+          : 'Time › $_time▏   14:30 / tomorrow 09:00 / clear   Enter save   Esc cancel';
+      line(r.height - 2, _hint.isEmpty ? hint : _hint, theme.purple);
       return;
     }
     final total = _count;
@@ -192,7 +253,15 @@ class TodoPanel {
     for (var i = 0; i < _rows.length && y + 1 < r.height - 3; i++) {
       final item = _rows[i];
       final key = (i + 1).toString().padLeft(2, '0');
-      line(y, 'T$key  ${item.label}  ${item.due}', theme.cyan, bold: true);
+      var summary = 'T$key  ${item.label}  ${item.due}';
+      final clock =
+          RegExp(r'^\d{4}-(\d\d-\d\d \d\d:\d\d)').firstMatch(item.due);
+      if (clock != null && summary.length > r.width - 4) {
+        final stamp = clock[1]!;
+        final source = truncate(item.label, r.width - 4 - 5 - stamp.length);
+        summary = 'T$key $source $stamp';
+      }
+      line(y, summary, theme.cyan, bold: true);
       line(y + 1, item.title, theme.text);
       y += r.height >= 21 ? 3 : 2;
     }

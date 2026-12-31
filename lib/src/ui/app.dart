@@ -602,7 +602,7 @@ class App implements AppContext {
       _dirty = true;
       return;
     }
-    if (_tasks.handleKey(event)) {
+    if (_tasks.handleKey(event, repaint: () => _dirty = true)) {
       _dirty = true;
       return;
     }

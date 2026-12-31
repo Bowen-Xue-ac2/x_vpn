@@ -8,6 +8,39 @@ import 'package:mihomo_tui/src/ui/todo_panel.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('time stays legible in a narrow panel', () {
+    final panel = TodoPanel('fixture');
+    panel.readSnapshot(jsonEncode({
+      'count': 1,
+      'rows': [
+        {
+          'label': 'WhatsApp',
+          'title': 'demo',
+          'due': '2027-01-01 09:35 · 45 minutes'
+        }
+      ]
+    }));
+    final screen = Screen(25, 18);
+    panel.draw(Painter(screen, Theme.dark), const Rect(0, 0, 25, 18));
+    expect(String.fromCharCodes(screen.cells.map((c) => c.rune)),
+        contains('01-01 09:35'));
+  });
+
+  test('editing time keeps the selected item and Esc cancels', () {
+    final panel = TodoPanel('fixture');
+    panel.readSnapshot('{"count":1,"rows":[{"key":"a","title":"Test"}]}');
+    panel.handleKey(const KeyEvent(KeyKind.f8));
+    panel.handleKey(const KeyEvent(KeyKind.char, char: 'e'));
+    panel.handleKey(const KeyEvent(KeyKind.char, char: '1'));
+    final s = Screen(80, 16);
+    panel.draw(Painter(s, Theme.dark), const Rect(0, 0, 80, 16));
+    expect(
+        String.fromCharCodes(s.cells.map((c) => c.rune)), contains('Time › 1'));
+    panel.handleKey(const KeyEvent(KeyKind.escape));
+    expect(panel.expanded, isTrue);
+    panel.handleKey(const KeyEvent(KeyKind.escape));
+    expect(panel.expanded, isFalse);
+  });
   test('open details on the visible snapshot and return', () {
     final panel = TodoPanel('sample');
     panel.readSnapshot(jsonEncode({
